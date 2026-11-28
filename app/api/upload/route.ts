@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
-import { writeFile, mkdir } from "fs/promises";
-import path from "path";
+import { v2 as cloudinary } from "cloudinary";
+
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+});
 
 export async function POST(request: Request) {
   try {
@@ -14,26 +19,31 @@ export async function POST(request: Request) {
       );
     }
 
-    // Conversion du fichier en buffer
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
-    // Création d'un nom de fichier propre et unique (sans espaces ni caractères spéciaux)
-    const ext = path.extname(file.name) || ".jpg";
-    const fileName = `${Date.now()}${ext}`;
+    const uploadResult = await new Promise<{ secure_url: string }>(
+      (resolve, reject) => {
+        const stream = cloudinary.uploader.upload_stream(
+          {
+            folder: "love-of-candlestick",
+            resource_type: "image",
+          },
+          (error, result) => {
+            if (error || !result) {
+              reject(error || new Error("Échec de l'envoi vers Cloudinary."));
+              return;
+            }
+            resolve({ secure_url: result.secure_url });
+          },
+        );
+        stream.end(buffer);
+      },
+    );
 
-    // Chemin de sauvegarde dans public/images
-    const uploadDir = path.join(process.cwd(), "public", "images");
-    await mkdir(uploadDir, { recursive: true });
-    const filePath = path.join(uploadDir, fileName);
-
-    // Écriture du fichier sur le disque
-    await writeFile(filePath, buffer);
-
-    // Renvoi du chemin web propre (toujours avec des slashs '/')
     return NextResponse.json({
       success: true,
-      url: `/images/${fileName}`,
+      url: uploadResult.secure_url,
     });
   } catch (error) {
     console.error("Erreur upload image :", error);
